@@ -1,0 +1,14 @@
+# Core dependencies for HAM10000 classification training on Windows 16G GPU
+# Install CUDA-enabled PyTorch FIRST according to README.md, e.g.:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
+
+timm>=1.0.9
+scikit-learn>=1.4.0
+pandas>=2.1.0
+numpy>=1.26.0
+Pillow>=10.0.0
+matplotlib>=3.8.0
+tqdm>=4.66.0
+requests>=2.31.0
+huggingface_hub>=0.24.0
+gdown>=5.2.0

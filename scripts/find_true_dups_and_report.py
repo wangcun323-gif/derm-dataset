@@ -5,7 +5,8 @@ import numpy as np
 import pandas as pd
 from PIL import Image, ImageDraw
 
-BASE_DIR = r"D:\Download\数据集\公开数据集\HAM10000"
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE_DIR = os.path.join(REPO_ROOT, "公开数据集", "HAM10000")
 IMG_DIR = os.path.join(BASE_DIR, "images")
 OUT_DIR = os.path.join(BASE_DIR, "cleaning_report")
 AUDIT_CSV = os.path.join(OUT_DIR, "audit_metrics.csv")

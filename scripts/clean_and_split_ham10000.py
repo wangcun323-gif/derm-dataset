@@ -4,7 +4,8 @@ import pandas as pd
 import numpy as np
 from sklearn.model_selection import StratifiedKFold
 
-BASE_DIR = r"D:\Download\数据集\公开数据集\HAM10000"
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE_DIR = os.path.join(REPO_ROOT, "公开数据集", "HAM10000")
 IMG_DIR = os.path.join(BASE_DIR, "images")
 REPORT_DIR = os.path.join(BASE_DIR, "cleaning_report")
 OUT_DIR = os.path.join(BASE_DIR, "cleaned")
