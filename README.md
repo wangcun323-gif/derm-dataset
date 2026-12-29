@@ -60,7 +60,7 @@ python scripts/clean_and_split_ham10000.py
 
 ## 三、推荐实验顺序与显存调优命令（8G / 16G 通用）
 
-> 所有命令均已默认开启 **AMP 混合精度（自动优先 `bf16`）**、**皮肤镜专用在线实时旋转/翻转/轻度色彩增强**、**`WeightedRandomSampler` 类别不平衡过采样**、**差分学习率（分类头 10×）**、**按 `val BACC` 自动保存最佳模型** 及 **测试集 4× TTA 评测**。  
+> 所有命令均已默认开启 **AMP 混合精度（自动优先 `bf16`）**、**皮肤镜专用在线实时旋转/翻转/轻度色彩增强**、**`WeightedRandomSampler` 平方根平衡采样（`power=0.5`）**、**差分学习率（分类头 10×）**、**按综合分 `0.5*BACC + 0.5*MacroF1` 自动保存最佳模型** 及 **测试集 4× TTA 评测**。  
 > **显存换算原则**：8G 显存通过“减半 `batch-size` + 翻倍 `grad-accum`”保持等效 `batch_size = 64`，**训练效果与 16G 完全等价**。
 
 ---
@@ -125,7 +125,7 @@ python src/train.py --model convnext_small --fold 0 --epochs 30 --batch-size 32 
 
 | 文件名 | 说明 |
 | :--- | :--- |
-| `best.pt` | 验证集 **BACC（平衡准确率）** 最高时的模型权重 |
+| `best.pt` | 验证集综合分（**`0.5×BACC + 0.5×MacroF1`**）最高时的模型权重 |
 | `history.csv` | 每个 epoch 的训练/验证损失、BACC、Weighted F1、Macro F1、AUC、`mel`/`bcc` 召回率 |
 | `test_metrics.json` | 测试集完整多指标 JSON 报告 |
 | `confusion_matrix.png` | 测试集归一化混淆矩阵图（含数量与百分比） |

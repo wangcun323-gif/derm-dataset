@@ -205,12 +205,14 @@ def parse_args():
     p.add_argument("--weight-decay", type=float, default=0.05)
     p.add_argument("--warmup-epochs", type=int, default=3)
     p.add_argument("--label-smoothing", type=float, default=0.05)
-    p.add_argument("--patience", type=int, default=8, help="Early stopping patience on val BACC (0 to disable)")
+    p.add_argument("--patience", type=int, default=10, help="Early stopping patience on selection metric (0 to disable)")
+    p.add_argument("--select-metric", type=str, default="bacc_mf1", choices=["bacc_mf1", "bacc", "macro_f1", "weighted_f1"],
+                   help="Validation metric for saving best.pt & early stopping (default: 0.5*BACC + 0.5*MacroF1)")
 
     # Imbalance handling
     p.add_argument("--imbalance-mode", type=str, default="sampler", choices=["sampler", "weighted_loss", "both", "none"],
                    help="sampler=WeightedRandomSampler (PanDerm style), weighted_loss=class-weighted CE")
-    p.add_argument("--sampler-power", type=float, default=0.75, help="Inverse-frequency exponent for sampler (0.5~1.0)")
+    p.add_argument("--sampler-power", type=float, default=0.5, help="Inverse-frequency exponent for sampler (0.5=sqrt balanced, 1.0=full)")
 
     # Hardware / runtime
     p.add_argument("--num-workers", type=int, default=4)
@@ -329,10 +331,19 @@ def main():
     scheduler = make_cosine_warmup_scheduler(optimizer, warmup_steps=warmup_steps, total_steps=total_steps)
 
     # Training loop
-    best_bacc = -1.0
+    best_score = -1.0
     best_ckpt = os.path.join(run_dir, "best.pt")
     history = []
     no_improve = 0
+
+    def get_sel_score(m):
+        if args.select_metric == "bacc":
+            return m["bacc"]
+        if args.select_metric == "macro_f1":
+            return m["macro_f1"]
+        if args.select_metric == "weighted_f1":
+            return m["weighted_f1"]
+        return round(0.5 * m["bacc"] + 0.5 * m["macro_f1"], 4)
 
     for epoch in range(1, args.epochs + 1):
         t0 = time.time()
@@ -342,6 +353,7 @@ def main():
         )
         val_metrics, _, _, _ = evaluate(model, val_loader, device, use_amp=use_amp, tta="none")
         elapsed = time.time() - t0
+        sel_score = get_sel_score(val_metrics)
 
         row = {
             "epoch": epoch,
@@ -351,6 +363,7 @@ def main():
             "val_bacc": val_metrics["bacc"],
             "val_wf1": val_metrics["weighted_f1"],
             "val_mf1": val_metrics["macro_f1"],
+            "val_score": sel_score,
             "val_auc": val_metrics["macro_auc"],
             "val_mel_r": val_metrics["mel_recall"],
             "val_bcc_r": val_metrics["bcc_recall"],
@@ -359,18 +372,18 @@ def main():
         history.append(row)
         pd.DataFrame(history).to_csv(os.path.join(run_dir, "history.csv"), index=False)
 
-        improved = val_metrics["bacc"] > best_bacc
+        improved = sel_score > best_score
         mark = " *BEST*" if improved else ""
         print(
             f"Epoch {epoch:02d}/{args.epochs} ({elapsed:.1f}s) | "
             f"tr_loss={train_loss:.4f} val_loss={val_metrics['loss']:.4f} | "
             f"BACC={val_metrics['bacc']:.4f} wF1={val_metrics['weighted_f1']:.4f} "
-            f"mF1={val_metrics['macro_f1']:.4f} melR={val_metrics['mel_recall']:.4f}{mark}",
+            f"mF1={val_metrics['macro_f1']:.4f} score={sel_score:.4f} melR={val_metrics['mel_recall']:.4f}{mark}",
             flush=True,
         )
 
         if improved:
-            best_bacc = val_metrics["bacc"]
+            best_score = sel_score
             no_improve = 0
             torch.save(
                 {
@@ -387,11 +400,11 @@ def main():
         else:
             no_improve += 1
             if args.patience > 0 and no_improve >= args.patience:
-                print(f"Early stopping triggered at epoch {epoch} (no BACC improvement for {args.patience} epochs).", flush=True)
+                print(f"Early stopping triggered at epoch {epoch} (no {args.select_metric} improvement for {args.patience} epochs).", flush=True)
                 break
 
     # Final evaluation on test split using best checkpoint
-    print(f"\n=== Final Test Evaluation (best val BACC={best_bacc:.4f}, tta={args.tta}) ===", flush=True)
+    print(f"\n=== Final Test Evaluation (best {args.select_metric}={best_score:.4f}, tta={args.tta}) ===", flush=True)
     ckpt = torch.load(best_ckpt, map_location=device, weights_only=False)
     model.load_state_dict(ckpt["model_state_dict"])
     test_metrics, y_true, probs, img_ids = evaluate(model, test_loader, device, use_amp=use_amp, tta=args.tta)
