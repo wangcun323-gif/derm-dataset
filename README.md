@@ -1,4 +1,4 @@
-# HAM10000 皮肤镜七类病变分类训练框架（Windows 16G 独显适配版）
+# HAM10000 皮肤镜七类病变分类训练框架（Windows 8G / 16G 独显适配版）
 
 本仓库包含面向 **HAM10000**（7 类皮肤镜病变：`akiec`, `bcc`, `bkl`, `df`, `mel`, `nv`, `vasc`）的数据体检、无损去重清洗、病灶级防泄露划分，以及一套可跨机器一键运行的 PyTorch 训练与评测代码，支持以下模型对比实验：
 
@@ -8,7 +8,7 @@
 
 ---
 
-## 一、Windows 16G 独显新电脑：一键环境配置
+## 一、Windows 独显新电脑：一键环境配置
 
 ### 1. 拉取仓库
 ```powershell
@@ -29,7 +29,7 @@ pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
 # 安装项目其余依赖
 pip install -r requirements.txt
 
-# 验证 GPU 可用（应输出 CUDA: True 及您的 16G 显卡型号）
+# 验证 GPU 可用（应输出 CUDA: True 及您的显卡型号）
 python -c "import torch; print('CUDA:', torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else '')"
 ```
 
@@ -58,32 +58,55 @@ python scripts/clean_and_split_ham10000.py
 
 ---
 
-## 三、推荐实验顺序与 16G 显存调优命令
+## 三、推荐实验顺序与显存调优命令（8G / 16G 通用）
 
-> 所有命令均已默认开启 **AMP 混合精度（自动优先 `bf16`）**、**皮肤镜专用旋转/翻转/轻度色彩增强**、**`WeightedRandomSampler` 类别不平衡采样**、**差分学习率（分类头 10×）**、**按 `val BACC` 自动保存最佳模型** 及 **测试集 4× TTA 评测**。
+> 所有命令均已默认开启 **AMP 混合精度（自动优先 `bf16`）**、**皮肤镜专用在线实时旋转/翻转/轻度色彩增强**、**`WeightedRandomSampler` 类别不平衡过采样**、**差分学习率（分类头 10×）**、**按 `val BACC` 自动保存最佳模型** 及 **测试集 4× TTA 评测**。  
+> **显存换算原则**：8G 显存通过“减半 `batch-size` + 翻倍 `grad-accum`”保持等效 `batch_size = 64`，**训练效果与 16G 完全等价**。
 
-### 实验 1：ConvNeXt-Small 强基线（约 5–8 分钟，显存 ~5 GB）
+---
+
+### A. 8G 显存推荐命令（最稳，推荐按顺序跑这 3 个模型）
+
+#### 实验 1：ConvNeXt-Small 强基线（显存 ~3.5 GB）
 ```powershell
+python src/train.py --model convnext_small --epochs 30 --batch-size 32 --grad-accum 2 --lr 1e-4 --exp-name convnext_small_baseline
+```
+
+#### 实验 2：DINOv2 ViT-B/14（通用视觉大模型，显存 ~4–5 GB）
+```powershell
+python src/train.py --model dinov2_vitb14 --epochs 30 --batch-size 16 --grad-accum 4 --lr 5e-5 --exp-name dinov2_vitb14
+```
+*(若国内下载 HuggingFace 权重较慢，运行前在 PowerShell 先执行：`$env:HF_ENDPOINT="https://hf-mirror.com"`；若显存仍紧张，可追加 `--grad-checkpointing` 降至 ~2.5 GB)*
+
+#### 实验 3：PanDerm-Base（皮肤科专科大模型，ViT-B/16，8G 显存首选，显存 ~4–5 GB）
+> PanDerm 有 `Base`（中杯 86M）和 `Large`（大杯 304M）两个版本，**二选一即可**；8G 显存直接跑 `PanDerm-Base` 最稳，且与 `DINOv2 ViT-B/14` 同量级最便于公平对比。
+
+先下载官方权重至 `checkpoints\` 目录（已在 `.gitignore` 中自动忽略）：
+- **PanDerm_Base（推荐 8G）**：https://drive.google.com/file/d/17J4MjsZu3gdBP6xAQi_NMDVvH65a00HB/view
+- **PanDerm_Large（可选，推荐 16G）**：https://drive.google.com/file/d/1SwEzaOlFV_gBKf2UzeowMC8z9UH7AQbE/view
+
+```powershell
+# 8G 显存首选：PanDerm-Base 全参数微调
+python src/train.py --model panderm_base --pretrained-path checkpoints/panderm_bb_data6_checkpoint-499.pth --epochs 30 --batch-size 16 --grad-accum 4 --lr 5e-5 --exp-name panderm_base
+```
+
+*(可选：如想在 8G 显存尝试 `PanDerm-Large`，可先关闭浏览器等占显存软件后尝试 `--grad-checkpointing --batch-size 4 --grad-accum 16 --lr 3e-5`（约 6.5–7.5 GB）；若仍报 OOM，追加 `--linear-probe` 仅训分类头，显存仅 ~1.5 GB。)*
+
+---
+
+### B. 16G+ 显存高速命令（可直接使用更大 batch 与 PanDerm-Large）
+
+```powershell
+# 实验 1：ConvNeXt-Small（显存 ~5 GB）
 python src/train.py --model convnext_small --epochs 30 --batch-size 64 --grad-accum 1 --lr 1e-4 --exp-name convnext_small_baseline
-```
 
-### 实验 2：DINOv2 ViT-B/14（通用视觉基础模型，约 8–12 分钟，显存 ~7 GB）
-```powershell
+# 实验 2：DINOv2 ViT-B/14（显存 ~7 GB）
 python src/train.py --model dinov2_vitb14 --epochs 30 --batch-size 32 --grad-accum 2 --lr 5e-5 --exp-name dinov2_vitb14
-```
-*(若国内下载 HuggingFace 权重较慢，运行前在 PowerShell 先执行：`$env:HF_ENDPOINT="https://hf-mirror.com"`)*
 
-### 实验 3：PanDerm（皮肤科专科基础模型）
-先下载官方预训练权重（放至 `checkpoints\` 目录，已在 `.gitignore` 中自动忽略）：
-- **PanDerm_Base（ViT-B/16）**：https://drive.google.com/file/d/17J4MjsZu3gdBP6xAQi_NMDVvH65a00HB/view
-- **PanDerm_Large（ViT-L/16）**：https://drive.google.com/file/d/1SwEzaOlFV_gBKf2UzeowMC8z9UH7AQbE/view
-
-然后一键微调：
-```powershell
-# PanDerm-Base（显存 ~6 GB，速度快）
+# 实验 3a：PanDerm-Base（显存 ~6 GB）
 python src/train.py --model panderm_base --pretrained-path checkpoints/panderm_bb_data6_checkpoint-499.pth --epochs 30 --batch-size 32 --grad-accum 2 --lr 5e-5 --exp-name panderm_base
 
-# PanDerm-Large（显存 ~9–11 GB，开启梯度检查点稳跑 16G 显存）
+# 实验 3b：PanDerm-Large（显存 ~9–11 GB）
 python src/train.py --model panderm_large --pretrained-path checkpoints/panderm_ll_data6_checkpoint-499.pth --grad-checkpointing --epochs 30 --batch-size 16 --grad-accum 4 --lr 3e-5 --exp-name panderm_large
 ```
 
@@ -92,8 +115,8 @@ python src/train.py --model panderm_large --pretrained-path checkpoints/panderm_
 # 对训练好的最佳模型做 8 倍旋转翻转 TTA 评测
 python src/evaluate.py --checkpoint outputs/convnext_small_baseline/best.pt --split test --tta 8x
 
-# 5 折交叉验证（依次指定 --fold 0..4）
-python src/train.py --model convnext_small --fold 0 --epochs 30 --batch-size 64 --grad-accum 1
+# 5 折交叉验证（依次指定 --fold 0..4；8G 显存改用 --batch-size 32 --grad-accum 2）
+python src/train.py --model convnext_small --fold 0 --epochs 30 --batch-size 32 --grad-accum 2
 ```
 
 ---
@@ -112,6 +135,7 @@ python src/train.py --model convnext_small --fold 0 --epochs 30 --batch-size 64 
 ---
 
 ## 五、常见问题排查（Windows）
-1. **如果 `DataLoader` 在 Windows 下报多进程内存错误**：把 `--num-workers 4` 改为 `--num-workers 2` 或 `--num-workers 0`。
-2. **如果 `timm` 从 HuggingFace 下载预训练权重超时**：在 PowerShell 运行 `$env:HF_ENDPOINT="https://hf-mirror.com"` 后重新执行训练命令。
-3. **本机无 GPU 想先测试代码能否跑通**：加 `--debug --no-pretrained` 参数即可在 1 分钟内用 64 张图跑完完整流程。
+1. **8G 显存突然变得极慢或报 OOM**：打开任务管理器 → 性能 → GPU，若“共享 GPU 内存”飙升，说明显存溢到内存了；请按上面 **8G 显存推荐命令** 减小 `--batch-size` 并等比增大 `--grad-accum`（必要时加 `--grad-checkpointing`）。
+2. **如果 `DataLoader` 在 Windows 下报多进程内存错误**：把 `--num-workers 4` 改为 `--num-workers 2` 或 `--num-workers 0`。
+3. **如果 `timm` 从 HuggingFace 下载预训练权重超时**：在 PowerShell 运行 `$env:HF_ENDPOINT="https://hf-mirror.com"` 后重新执行训练命令。
+4. **本机无 GPU 想先测试代码能否跑通**：加 `--debug --no-pretrained` 参数即可在 1 分钟内用 64 张图跑完完整流程。
